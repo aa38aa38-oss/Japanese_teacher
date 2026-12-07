@@ -14,6 +14,7 @@
 - 忍者角色：可選擇造型，砍水果時忍者會從畫面下方飛到水果旁揮刀
 - 等級制度：每局得分會累積，共 18 級，每升一級解鎖一個新造型（長頸鹿、柯基、草泥馬、北極熊、鯊魚、大象、花豹、狼人、蠻牛、大蛇等）
 - 解鎖新角色時會播放閃亮的出場特寫，再詢問是否換上
+- 日語發音使用預先產生的音檔（VOICEVOX:春日部つむぎ），各裝置聽起來一致
 - 靜音模式：完全不發出聲音，也不會出現聽力題
 - 進度存在瀏覽器的 localStorage，不需要帳號，也不蒐集任何資料
 
@@ -31,3 +32,19 @@ python3 -m http.server 8000
 ```
 
 題庫在 `js/data.js`，遊戲邏輯在 `js/game.js`，魔王圖片在 `assets/boss.png`，忍者動作圖在 `assets/ninja.png`（各色造型由程式換色產生），其他角色的動作圖在 `assets/skins/`。
+
+## 發音音檔
+
+發音檔在 `assets/voice/`，用本機的 [VOICEVOX](https://voicevox.hiroshiba.jp/) 產生。題庫新增單字後，開啟 VOICEVOX 再執行（需要 node 與 ffmpeg）：
+
+```
+python tools/make_voice.py
+```
+
+某個字念錯時，在 `tools/make_voice.py` 的 `OVERRIDES` 指定念法後重跑，並把 `js/game.js` 的 `VOICE_V` 加 1。
+
+## 聲音授權
+
+VOICEVOX:春日部つむぎ
+
+音檔僅供本遊戲使用，請勿另行散布。使用條件見[春日部つむぎ利用規約](https://tsumugi-official.studio.site/rule)與 VOICEVOX 利用規約。

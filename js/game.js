@@ -15,7 +15,7 @@
   const FRUIT_R = 48;
   const PENALTY = 50; // 切錯扣的分數
   const bossImg = new Image();
-  bossImg.src = 'assets/boss.png?v=11';
+  bossImg.src = 'assets/boss.png?v=12';
   const JP_FONT = '"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic","Noto Sans JP","Noto Sans CJK JP","Meiryo",sans-serif';
   const ZH_FONT = '"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif';
   const SPEAKER_SVG = '<svg class="speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
@@ -119,7 +119,7 @@
   const sheetImgs = {};
   function skinSheet(skin) {
     if (skin.sheet) { // 有自己動作圖的造型，用到時才下載
-      if (!sheetImgs[skin.id]) { sheetImgs[skin.id] = new Image(); sheetImgs[skin.id].src = `assets/skins/${skin.id}.webp?v=11`; }
+      if (!sheetImgs[skin.id]) { sheetImgs[skin.id] = new Image(); sheetImgs[skin.id].src = `assets/skins/${skin.id}.webp?v=12`; }
       return sheetImgs[skin.id].naturalWidth ? sheetImgs[skin.id] : null;
     }
     if (!ninjaImg.naturalWidth) return null;
@@ -167,8 +167,8 @@
     if ($('#pick').classList.contains('active')) renderSkins();
     else if ($('#home').classList.contains('active')) renderChip();
   };
-  ninjaImg.src = 'assets/ninja.png?v=11';
-  thumbsImg.src = 'assets/skins/thumbs.webp?v=11';
+  ninjaImg.src = 'assets/ninja.png?v=12';
+  thumbsImg.src = 'assets/skins/thumbs.webp?v=12';
 
   // ---------- 新角色出場特寫 ----------
   let unlockTimer = 0;
@@ -226,14 +226,14 @@
       ? `<span class="mj" lang="ja">${esc(it.k)}</span><span class="mz">${esc(it.r)}</span>`
       : `<span class="mj" lang="ja">${esc(it.j || it.k)}</span>${it.j ? `<span class="mk" lang="ja">${esc(it.k)}</span>` : ''}<span class="mz">${esc(it.z)}</span>`;
     return `<li class="${mark === false ? 'miss' : ''}">${mark === undefined ? '' : `<span class="mark">${mark ? '○' : '×'}</span>`}${body}`
-      + `${synth && save.settings.sound ? `<button class="say-btn" data-say="${i}" aria-label="聽發音">${SPEAKER_SVG}</button>` : ''}`
+      + `${save.settings.sound ? `<button class="say-btn" data-say="${i}" aria-label="聽發音">${SPEAKER_SVG}</button>` : ''}`
       + `<button class="nb-btn${on ? ' on' : ''}" data-nb="${i}">${on ? '已加入' : '＋筆記'}</button></li>`;
   }
   // 綁定單字列表的點擊：發音與加入／移出筆記本
   function bindList(el, items, onChange) {
     el.onclick = (e) => {
       const sb = e.target.closest('[data-say]');
-      if (sb) return say(items[+sb.dataset.say].k);
+      if (sb) return say(items[+sb.dataset.say]);
       const nb = e.target.closest('[data-nb]');
       if (nb) { const it = items[+nb.dataset.nb]; setNotebook(it, !inNotebook(it)); onChange(); }
     };
@@ -260,26 +260,49 @@
   }
 
   // ---------- 語音與音效 ----------
+  // 發音使用預先產生的音檔（VOICEVOX:春日部つむぎ，見 tools/make_voice.py）；
+  // 音檔放不出來時才改用瀏覽器內建的日語語音。
+  const VOICE_V = 1; // 重做音檔後加 1，避免瀏覽器沿用舊檔
+  const voiceUrl = (it) => {
+    const key = it.j ? `${it.j}_${it.k}` : it.k;
+    return `assets/voice/${Array.from(key, (c) => c.codePointAt(0).toString(16)).join('-')}.mp3?v=${VOICE_V}`;
+  };
+  // 全程共用同一個播放器：手機瀏覽器只允許在使用者點過畫面後，由同一個播放器自動出聲
+  const player = new Audio();
+  const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+  document.addEventListener('click', () => {
+    if (player.src) return;
+    player.src = SILENCE;
+    player.play().catch(() => {});
+  }, { capture: true, once: true });
   const synth = window.speechSynthesis;
   let jaVoice = null;
-  let voicesChecked = false;
   function findVoice() {
-    if (!synth) return;
-    const vs = synth.getVoices();
-    if (vs.length) { voicesChecked = true; jaVoice = vs.find((v) => /^ja/i.test(v.lang)) || null; }
-    refreshSettings();
+    if (synth) jaVoice = synth.getVoices().find((v) => /^ja/i.test(v.lang)) || null;
   }
-  const listeningAvailable = () => !!synth && !!jaVoice;
-  function say(text) {
+  let saySeq = 0;
+  function stopVoice() {
+    saySeq++;
+    player.pause();
+    if (synth) synth.cancel();
+  }
+  function speakFallback(text) {
     if (!synth) return;
     try {
-      synth.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ja-JP';
       if (jaVoice) u.voice = jaVoice;
       u.rate = 0.85;
       synth.speak(u);
     } catch (e) { /* 忽略 */ }
+  }
+  function say(item) {
+    stopVoice();
+    const seq = saySeq;
+    player.src = voiceUrl(item);
+    const playing = player.play();
+    // 被下一個發音打斷時不需要備援
+    if (playing) playing.catch(() => { if (seq === saySeq) speakFallback(item.k); });
   }
 
   let actx = null;
@@ -321,11 +344,9 @@
     $('#soundNote').textContent = st.sound ? '音效與日語發音' : '不會發出任何聲音';
     $('#kanjiToggle').setAttribute('aria-pressed', String(!!st.noKanji));
     const lt = $('#listenToggle');
-    const avail = listeningAvailable();
-    lt.disabled = !avail || !st.sound;
-    lt.setAttribute('aria-pressed', String(avail && st.sound && st.listening));
-    $('#listenNote').textContent = !st.sound ? '靜音模式下沒有聽力測驗'
-      : avail || !voicesChecked && synth ? '混入「聽發音選答案」的題目' : '這個裝置沒有日語語音，無法使用';
+    lt.disabled = !st.sound;
+    lt.setAttribute('aria-pressed', String(st.sound && st.listening));
+    $('#listenNote').textContent = st.sound ? '混入「聽發音選答案」的題目' : '靜音模式下沒有聽力測驗';
   }
 
   function levelStars(level) {
@@ -445,7 +466,7 @@
     resize();
     g = {
       spec, li: spec.li, si: spec.si, level, stage, sp,
-      listening: save.settings.sound && save.settings.listening && listeningAvailable(),
+      listening: save.settings.sound && save.settings.listening,
       queue: plan.slice(0, NORMAL_QUESTIONS), bossQueue: plan.slice(NORMAL_QUESTIONS), retry: [],
       total: NORMAL_QUESTIONS, done: 0, log: [],
       phase: 'normal', bossHp: BOSS_HP, bossHurt: 0,
@@ -519,7 +540,7 @@
     g.waves++;
     setPrompt(q);
     if (g.ninja.state === 'win') setNinja('idle');
-    if (q.kind === 'listen') say(item.k);
+    if (q.kind === 'listen') say(item);
   }
 
   function nextWave() {
@@ -595,7 +616,7 @@
     }
     g.log.push({ item, ok });
     if (g.phase === 'normal') g.done++;
-    if (save.settings.sound) say(item.k);
+    if (save.settings.sound) say(item);
     updateHud();
   }
 
@@ -668,7 +689,6 @@
   function finish(win) {
     g.over = true;
     cancelAnimationFrame(raf);
-    if (synth) { /* 讓最後一個字唸完，不取消 */ }
     const stars = !win ? 0 : g.mistakes === 0 ? 3 : g.mistakes <= 2 ? 2 : 1;
     const custom = !!g.spec.notebook;
     const p = save.progress[g.stage.id] || { stars: 0, best: 0 };
@@ -1007,7 +1027,7 @@
   function setPaused(p) {
     if (!g || g.over || g.intro) return;
     g.paused = p;
-    if (p && synth) synth.cancel();
+    if (p) stopVoice();
     $('#pauseOverlay').classList.toggle('hidden', !p);
   }
 
@@ -1041,7 +1061,7 @@
     if (/^[1-3]$/.test(e.key)) {
       const f = w && w.state === 'in' && w.fruits[+e.key - 1];
       if (f && f.state === 'alive' && f.live) strike(f, -0.5);
-    } else if (e.key === 'r' || e.key === 'R') { if (w && w.q.kind === 'listen') say(w.q.item.k); } else return;
+    } else if (e.key === 'r' || e.key === 'R') { if (w && w.q.kind === 'listen') say(w.q.item); } else return;
     e.preventDefault();
   });
   window.addEventListener('resize', () => { if (g && !g.over) resize(); });
@@ -1054,7 +1074,7 @@
   });
   $('#listenToggle').addEventListener('click', () => {
     save.settings.listening = !save.settings.listening; persist(); refreshSettings();
-    if (save.settings.listening) say('こんにちは');
+    if (save.settings.listening) say({ k: 'こんにちは' });
   });
   $('#skinList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-skin]'); if (!b || b.disabled) return;
@@ -1064,7 +1084,7 @@
   $('#soundSeg').addEventListener('click', (e) => {
     const b = e.target.closest('[data-sound]'); if (!b) return;
     save.settings.sound = b.dataset.sound === 'on'; persist(); refreshSettings();
-    if (save.settings.sound) sfx('ok'); else if (synth) synth.cancel();
+    if (save.settings.sound) sfx('ok'); else stopVoice();
   });
   const openLevel = (e) => { const b = e.target.closest('[data-level]'); if (b) renderStages(+b.dataset.level); };
   $('#levelList').addEventListener('click', openLevel);
@@ -1086,8 +1106,8 @@
   $('#resumeBtn').addEventListener('click', () => { setPaused(false); last = performance.now(); });
   $('#restartBtn').addEventListener('click', () => startGame(g.spec));
   const leave = () => (g.spec.notebook ? renderNotebook() : renderStages(g.li));
-  $('#quitBtn').addEventListener('click', () => { g.over = true; cancelAnimationFrame(raf); if (synth) synth.cancel(); leave(); });
-  $('#promptBox').addEventListener('click', () => { if (g && g.wave && g.wave.state === 'in' && g.wave.q.kind === 'listen') say(g.wave.q.item.k); });
+  $('#quitBtn').addEventListener('click', () => { g.over = true; cancelAnimationFrame(raf); stopVoice(); leave(); });
+  $('#promptBox').addEventListener('click', () => { if (g && g.wave && g.wave.state === 'in' && g.wave.q.kind === 'listen') say(g.wave.q.item); });
   $('#retryBtn').addEventListener('click', () => startGame(g.spec));
   $('#nextBtn').addEventListener('click', () => { const n = nextStage(); if (n) startGame({ li: n[0], si: n[1] }); });
   $('#menuBtn').addEventListener('click', leave);
@@ -1098,8 +1118,7 @@
   if (synth) {
     findVoice();
     if (synth.addEventListener) synth.addEventListener('voiceschanged', findVoice);
-    setTimeout(() => { voicesChecked = true; findVoice(); }, 1500);
-  } else voicesChecked = true;
+  }
   renderPick();
   window.__jt = { get state() { return g; }, buildQuestion, save };
 })();
